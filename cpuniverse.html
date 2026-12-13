@@ -1,0 +1,1059 @@
+<title>cpUniverse</title>
+<meta name="claude:search" content="A plain black-and-white prototype of a PC monitoring dashboard. The CPU, RAM, GPU, storage, network and battery are drawn as simple outlined shapes (a chip, buildings, a moon, a warehouse, roads, a battery tank). Click a shape to open its page with live sample numbers and green, yellow, red status lights. The Report page looks like a medical prescription and can be saved as a PDF.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+/* Layout: plain white page, black outlines, system font. Colour only on drawn shapes and traffic-light dots. One look on purpose, so no dark theme. */
+:root{
+  color-scheme:light;
+  --bg:#ffffff; --ink:#000000; --muted:#555555; --soft:#cccccc; --panel:#f3f3f3;
+  --g:#1c9a60; --y:#e0a800; --r:#d63c32; --n:#9a9a9a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;
+  padding-block:16px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  font-variant-numeric:tabular-nums}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1,h2,h3{margin:0;line-height:1.2}
+h2{font-size:24px}
+h3{font-size:16px}
+p{margin:0}
+a{color:inherit}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+:focus-visible{outline:3px solid #1a5fd0;outline-offset:2px}
+
+/* status colour hook */
+[data-l="green"]{--c:var(--g)} [data-l="yellow"]{--c:var(--y)} [data-l="red"]{--c:var(--r)} [data-l="gray"]{--c:var(--n)}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50%;background:var(--c,var(--n));border:2px solid #000;flex:none}
+.dotc{fill:var(--c,var(--n));stroke:#000;stroke-width:1.5}
+.tag{display:inline-flex;align-items:center;gap:7px;padding:2px 10px;border:2px solid #000;font-weight:bold;font-size:13px;background:#fff}
+.bar{height:14px;border:2px solid #000;background:#fff}
+.bar>i{display:block;height:100%;width:0;background:#000;transition:width .6s ease}
+
+/* top */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid #000;padding-bottom:10px}
+.brand b{font-size:24px}
+.brand span{display:block;font-size:12px;color:var(--muted)}
+.sample{font-size:12px;font-weight:bold;border:2px dashed #000;padding:3px 10px}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+nav.tabs a{flex:none;text-decoration:none;padding:6px 14px;border:2px solid transparent;font-weight:bold}
+nav.tabs a:hover{border-color:#000}
+nav.tabs a[aria-current="page"]{background:#000;color:#fff}
+
+/* blocks */
+.box{border:2px solid #000;padding:14px;background:#fff;min-width:0}
+.page-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.page-head .grow{flex:1;min-width:160px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border:2px solid #000;background:#000;color:#fff;font:bold 14px Arial,Helvetica,sans-serif;text-decoration:none;cursor:pointer}
+.btn:hover{background:#fff;color:#000}
+.btn.ghost{background:#fff;color:#000}
+.btn.ghost:hover{background:#000;color:#fff}
+.btn[aria-pressed="true"]{background:#000;color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.rows>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--soft)}
+.rows>div:last-child{border-bottom:0}
+.rows b{text-align:right}
+.two{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+@media (max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+
+/* home */
+.uni svg{width:100%;height:auto;display:block}
+a.node{cursor:pointer;text-decoration:none}
+a.node:hover .labbg,a.node:focus-visible .labbg{fill:#000}
+a.node:hover .lt,a.node:hover .ls,a.node:focus-visible .lt,a.node:focus-visible .ls{fill:#fff}
+.labbg{fill:#fff;stroke:#000;stroke-width:2}
+.lt{font:bold 12px Arial,Helvetica,sans-serif;fill:#000}
+.ls{font:11px Arial,Helvetica,sans-serif;fill:#444}
+.ecgline{fill:none;stroke:#fff;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:150;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{stroke-dashoffset:150}to{stroke-dashoffset:-150}}
+@media (prefers-reduced-motion:reduce){.ecgline{animation:none}.bar>i{transition:none}}
+.big{font-size:28px;font-weight:bold;display:flex;align-items:center;gap:10px}
+.big .dot{width:20px;height:20px}
+.srow{display:grid;grid-template-columns:14px 64px minmax(0,1fr) 54px;gap:10px;align-items:center;padding:6px 0}
+.srow .v{text-align:right;font-weight:bold}
+.demo{display:flex;flex-wrap:wrap;gap:8px}
+.range{display:flex;flex-direction:column;gap:4px}
+.range input{width:100%;accent-color:#000}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px}
+.quick div{display:flex;flex-direction:column}
+.quick small{color:var(--muted)}
+
+/* cpu */
+.ecgbox{border:2px solid #000;background:#fff}
+canvas#ecg{display:block;width:100%;height:150px}
+.cores{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;height:84px}
+.cores div{display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.cores i{display:block;background:#000;min-height:3px;transition:height .6s ease}
+.cores span{font-size:10px;color:var(--muted);text-align:center;margin-top:3px}
+
+/* ram */
+#ramSvg{width:100%;height:auto;display:block;border:2px solid #000;background:#fff}
+g.bld{cursor:pointer}
+g.bld .b,g.bld .w{transition:y .6s ease,height .6s ease}
+.bl{font:bold 12px Arial,Helvetica,sans-serif;fill:#000;text-anchor:middle}
+.bs{font:11px Arial,Helvetica,sans-serif;fill:#444;text-anchor:middle}
+
+/* storage */
+.drive svg{width:100%;height:auto;display:block}
+.sign{font:bold 13px Arial,Helvetica,sans-serif;fill:#fff}
+
+/* report: looks like a prescription paper */
+.paper{border:2px solid #000;background:#fff;padding:20px;max-width:760px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:14px}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:3px solid #000;padding-bottom:10px}
+.clinic{font-size:22px;font-weight:bold}
+.rxmark{font:italic bold 44px Georgia,'Times New Roman',serif;line-height:1}
+.pinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 20px;border:1px solid #000;padding:10px}
+.pinfo span{color:var(--muted)}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid #000;padding:7px 9px;text-align:left;vertical-align:top}
+th{background:var(--panel)}
+td.st{white-space:nowrap}
+td.st .dot{vertical-align:-2px;margin-right:6px}
+.paper h3{border-bottom:1px solid #000;padding-bottom:3px}
+.paper ol{margin:6px 0 0;padding-left:22px}
+.paper li{margin-bottom:4px}
+.sig{display:flex;justify-content:flex-end;margin-top:12px}
+.sig div{border-top:1px solid #000;padding-top:4px;min-width:200px;text-align:center;font-size:12px}
+
+/* device ID card */
+.idwrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,300px));gap:20px;justify-content:center}
+.idcard{width:100%;border:2px solid #000;border-radius:14px;background:#fff;overflow:hidden;padding-bottom:14px}
+.ih{background:#000;color:#fff;height:120px;position:relative;padding:12px 14px}
+.ih span{font-weight:bold;font-size:18px;display:block;line-height:1.2}
+.ih small{letter-spacing:.12em;font-size:10px}
+.ih .wave{position:absolute;left:0;bottom:-1px;width:100%;height:40px;display:block}
+.ipic{width:84px;height:84px;border:4px solid #000;border-radius:50%;background:#fff;margin:-58px auto 0;position:relative;display:flex;align-items:center;justify-content:center}
+.ipic svg{width:52px;height:auto;display:block}
+.iname{text-align:center;font-weight:bold;font-size:20px;margin-top:8px;word-break:break-word;padding:0 12px}
+.isub{text-align:center;color:var(--muted);font-size:12px}
+.irows{padding:10px 16px 0;display:flex;flex-direction:column;gap:5px}
+.ir{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;font-size:12px;border-bottom:1px dotted #999;padding-bottom:3px}
+.ir span{color:var(--muted)}
+.ir b{word-break:break-word}
+.inote{font-size:11px;color:var(--muted);text-align:center;padding:10px 16px 0}
+.idform{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.idform input[type="date"]{font:14px Arial,Helvetica,sans-serif;border:2px solid #000;padding:6px 8px;background:#fff;color:#000}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <div class="brand"><b>cpUniverse</b><span>Your PC, Your Universe</span></div>
+    <span class="sample">Sample data (simulated)</span>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Pages">
+    <a href="#home">Home</a><a href="#cpu">CPU</a><a href="#ram">RAM</a><a href="#gpu">GPU</a><a href="#storage">Storage</a><a href="#network">Network</a><a href="#battery">Battery</a><a href="#idcard">ID Card</a><a href="#report">Report</a>
+  </nav>
+
+  <!-- HOME -->
+  <main id="p-home">
+    <div class="two">
+      <div class="box uni">
+        <svg viewBox="0 0 720 440" role="img" aria-label="Your PC drawn with simple shapes. Click a shape to open it.">
+          <defs>
+            <pattern id="win" width="12" height="14" patternUnits="userSpaceOnUse"><rect x="3" y="4" width="5" height="6" fill="#fff"/></pattern>
+          </defs>
+          <g stroke="#000" stroke-width="1.5" stroke-dasharray="5 5" fill="none">
+            <line x1="360" y1="228" x2="155" y2="110"/><line x1="360" y1="228" x2="590" y2="100"/><line x1="360" y1="228" x2="105" y2="290"/><line x1="360" y1="228" x2="600" y2="300"/><line x1="360" y1="228" x2="360" y2="360"/>
+          </g>
+
+          <!-- CPU -->
+          <a class="node" href="#cpu" aria-label="CPU">
+            <circle cx="360" cy="228" r="74" fill="#ffd84d" stroke="#000" stroke-width="2.5"/>
+            <rect x="296" y="182" width="128" height="92" fill="none" stroke="#000" stroke-width="7" stroke-dasharray="5 7"/>
+            <rect x="302" y="188" width="116" height="80" fill="#222" stroke="#000" stroke-width="2.5"/>
+            <text x="360" y="218" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="22" fill="#fff">CPU</text>
+            <polyline id="homeEcg" class="ecgline" points="316,248 336,248 344,236 352,262 360,242 368,248 404,248"/>
+            <g transform="translate(290,308)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-cpu" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">CPU</text><text class="ls" id="v-cpu" x="10" y="36"></text></g>
+          </a>
+
+          <!-- RAM -->
+          <a class="node" href="#ram" aria-label="RAM City">
+            <rect x="70" y="138" width="170" height="8" fill="#9ccf9c" stroke="#000" stroke-width="2"/>
+            <rect x="86" y="72" width="34" height="66" fill="#4a90d9" stroke="#000" stroke-width="2"/><rect x="86" y="72" width="34" height="66" fill="url(#win)"/>
+            <rect x="124" y="42" width="40" height="96" fill="#3fae7a" stroke="#000" stroke-width="2"/><rect x="124" y="42" width="40" height="96" fill="url(#win)"/>
+            <rect x="168" y="88" width="32" height="50" fill="#f08a3c" stroke="#000" stroke-width="2"/><rect x="168" y="88" width="32" height="50" fill="url(#win)"/>
+            <rect x="204" y="106" width="26" height="32" fill="#9a86dc" stroke="#000" stroke-width="2"/><rect x="204" y="106" width="26" height="32" fill="url(#win)"/>
+            <g transform="translate(70,156)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-ram" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">RAM City</text><text class="ls" id="v-ram" x="10" y="36"></text></g>
+          </a>
+
+          <!-- GPU -->
+          <a class="node" href="#gpu" aria-label="GPU Moon">
+            <circle cx="590" cy="92" r="48" fill="#e3e3e3" stroke="#000" stroke-width="2.5"/>
+            <circle cx="572" cy="78" r="8" fill="#bdbdbd" stroke="#000" stroke-width="1.5"/><circle cx="607" cy="106" r="11" fill="#bdbdbd" stroke="#000" stroke-width="1.5"/><circle cx="598" cy="66" r="5" fill="#bdbdbd" stroke="#000" stroke-width="1.5"/>
+            <rect x="566" y="82" width="48" height="22" fill="#222" stroke="#000" stroke-width="2"/><text x="590" y="97" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="12" fill="#fff">GPU</text>
+            <g transform="translate(520,150)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-gpu" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">GPU Moon</text><text class="ls" id="v-gpu" x="10" y="36"></text></g>
+          </a>
+
+          <!-- Network -->
+          <a class="node" href="#network" aria-label="Network traffic">
+            <rect x="30" y="296" width="150" height="16" fill="#555" stroke="#000" stroke-width="2"/>
+            <rect x="40" y="303" width="22" height="3" fill="#fff"/><rect x="82" y="303" width="22" height="3" fill="#fff"/><rect x="124" y="303" width="22" height="3" fill="#fff"/>
+            <polygon points="105,226 86,294 124,294" fill="#fff" stroke="#000" stroke-width="3"/>
+            <line x1="92" y1="272" x2="118" y2="272" stroke="#000" stroke-width="3"/>
+            <path d="M88 214 a22 22 0 0 1 34 0" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/>
+            <path d="M78 200 a38 38 0 0 1 54 0" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="105" cy="226" r="5" fill="#000"/>
+            <g transform="translate(35,322)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-net" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">Network</text><text class="ls" id="v-net" x="10" y="36"></text></g>
+          </a>
+
+          <!-- Storage -->
+          <a class="node" href="#storage" aria-label="Storage warehouse">
+            <polygon points="534,296 600,262 666,296" fill="#8a97a3" stroke="#000" stroke-width="2.5"/>
+            <rect x="542" y="296" width="116" height="56" fill="#c9d1d8" stroke="#000" stroke-width="2.5"/>
+            <rect x="584" y="316" width="32" height="36" fill="#222" stroke="#000" stroke-width="2"/>
+            <rect x="552" y="332" width="22" height="20" fill="#e8a24c" stroke="#000" stroke-width="2"/><rect x="624" y="332" width="22" height="20" fill="#e8a24c" stroke="#000" stroke-width="2"/><rect x="630" y="312" width="16" height="18" fill="#e8a24c" stroke="#000" stroke-width="2"/>
+            <g transform="translate(530,368)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-disk" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">Storage</text><text class="ls" id="v-disk" x="10" y="36"></text></g>
+          </a>
+
+          <!-- Battery -->
+          <a class="node" href="#battery" aria-label="Battery tank">
+            <rect x="338" y="352" width="44" height="10" fill="#000"/>
+            <rect x="326" y="360" width="68" height="64" fill="#fff" stroke="#000" stroke-width="3"/>
+            <rect id="homeBatFill" x="332" y="366" width="56" height="52" fill="#1c9a60"/>
+            <g transform="translate(404,366)"><rect class="labbg" width="140" height="46"/><circle class="dotc" id="d-bat" cx="14" cy="15" r="6"/><text class="lt" x="28" y="19">Battery</text><text class="ls" id="v-bat" x="10" y="36"></text></g>
+          </a>
+        </svg>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+        <div class="box" id="healthCard" data-l="green">
+          <h3>PC health</h3>
+          <div class="big" style="margin:8px 0 4px"><i class="dot"></i><span id="healthWord">Healthy</span></div>
+          <p class="muted" id="healthMsg">All parts look normal.</p>
+        </div>
+        <div class="box">
+          <h3 style="margin-bottom:4px">Parts</h3>
+          <div id="statusRows"></div>
+        </div>
+        <div class="box">
+          <h3 style="margin-bottom:4px">Try it</h3>
+          <p class="muted small" style="margin-bottom:10px">Change the sample PC and watch the lights. CPU and GPU lights change only after about 10 seconds at the same level.</p>
+          <div class="demo">
+            <button class="btn ghost" id="bStress" aria-pressed="false">Stress demo</button>
+            <button class="btn ghost" id="bOffline" aria-pressed="false">Go offline</button>
+            <button class="btn ghost" id="bMode">PC type: Laptop</button>
+            <button class="btn ghost" id="bPlug" aria-pressed="true">Charger plugged in</button>
+          </div>
+          <div class="range" style="margin-top:12px">
+            <label for="batRange" class="small muted">Laptop battery level: <b id="batRangeVal">67%</b></label>
+            <input type="range" id="batRange" min="1" max="100" value="67">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="box" style="margin-top:14px">
+      <div class="quick" id="quick"></div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="#report">View report</a><a class="btn ghost" href="#idcard">Device ID card</a></div>
+    </div>
+  </main>
+
+  <!-- CPU -->
+  <main id="p-cpu" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>CPU</h2><p class="muted">The processor</p></div><span class="tag" id="cpuPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="two" style="margin-top:14px">
+      <div class="box" style="display:flex;flex-direction:column;gap:14px">
+        <div>
+          <h3 style="margin-bottom:8px">Heartbeat</h3>
+          <div class="ecgbox"><canvas id="ecg" aria-label="Heartbeat line that speeds up with CPU usage"></canvas></div>
+          <p class="muted small" style="margin-top:6px">An animation based on CPU usage: the busier the CPU, the faster the beat. It is not a signal from the chip.</p>
+        </div>
+        <div>
+          <h3 style="margin-bottom:8px">Each core</h3>
+          <div class="cores" id="cores"></div>
+        </div>
+      </div>
+      <div class="box">
+        <h3 style="margin-bottom:4px">Details</h3>
+        <div class="rows">
+          <div><span>Processor</span><b>Intel Core i7-11600H</b></div>
+          <div><span>Cores / threads</span><b>6 / 12</b></div>
+          <div><span>Usage</span><b id="cpuUse"></b></div>
+          <div><span>Speed</span><b id="cpuFreq"></b></div>
+          <div><span>Temperature</span><b id="cpuTemp"></b></div>
+        </div>
+        <div class="bar" id="cpuBar" style="margin-top:12px"><i></i></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- RAM -->
+  <main id="p-ram" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>RAM City</h2><p class="muted">Each building is an app. Taller means more memory. Click one.</p></div><span class="tag" id="ramPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="two" style="margin-top:14px">
+      <div class="box"><svg id="ramSvg" viewBox="0 0 720 300" role="img" aria-label="Apps drawn as buildings by memory use"></svg></div>
+      <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+        <div class="box">
+          <h3 style="margin-bottom:4px">Memory</h3>
+          <div class="rows">
+            <div><span>Used</span><b id="ramUsed"></b></div>
+            <div><span>Available</span><b id="ramFree"></b></div>
+            <div><span>Total</span><b id="ramTotal"></b></div>
+          </div>
+          <div class="bar" id="ramBar" style="margin-top:10px"><i></i></div>
+        </div>
+        <div class="box" id="ramDetail"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- GPU -->
+  <main id="p-gpu" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>GPU Moon</h2><p class="muted">Graphics processor</p></div><span class="tag" id="gpuPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="box" style="margin-top:14px">
+      <div class="two" style="align-items:center">
+        <svg viewBox="0 0 300 260" style="width:100%;max-width:320px;margin:0 auto;display:block" role="img" aria-label="Moon with a GPU card">
+          <circle cx="150" cy="130" r="100" fill="#e3e3e3" stroke="#000" stroke-width="3"/>
+          <circle cx="110" cy="85" r="16" fill="#bdbdbd" stroke="#000" stroke-width="2"/><circle cx="205" cy="165" r="22" fill="#bdbdbd" stroke="#000" stroke-width="2"/><circle cx="190" cy="75" r="9" fill="#bdbdbd" stroke="#000" stroke-width="2"/><circle cx="105" cy="180" r="11" fill="#bdbdbd" stroke="#000" stroke-width="2"/>
+          <rect x="80" y="108" width="140" height="56" fill="#222" stroke="#000" stroke-width="3"/>
+          <circle cx="188" cy="136" r="19" fill="#fff" stroke="#000" stroke-width="3"/><circle cx="188" cy="136" r="6" fill="#000"/>
+          <text x="124" y="143" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="20" fill="#fff">GPU</text>
+        </svg>
+        <div>
+          <div class="rows">
+            <div><span>Graphics card</span><b>NVIDIA GeForce (sample)</b></div>
+            <div><span>Usage</span><b id="gpuUse"></b></div>
+            <div><span>VRAM</span><b id="gpuVram"></b></div>
+            <div><span>Temperature</span><b id="gpuTemp"></b></div>
+            <div><span>Driver</span><b>v552.12 (sample)</b></div>
+          </div>
+          <div class="bar" id="gpuBar" style="margin-top:12px"><i></i></div>
+          <p class="muted small" style="margin-top:8px">On a real PC, GPU numbers may show N/A if the card or driver does not share them.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- STORAGE -->
+  <main id="p-storage" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>Storage Warehouse</h2><p class="muted">One warehouse per drive. Fuller shelves mean less free space.</p></div><span class="tag" id="diskPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="three" id="drives" style="margin-top:14px"></div>
+    <div class="box" style="margin-top:14px">
+      <h3 style="margin-bottom:4px">Control Room (BIOS / ROM)</h3>
+      <div class="rows">
+        <div><span>Maker</span><b>Sample BIOS Inc.</b></div>
+        <div><span>Version</span><b>F.24 (sample)</b></div>
+        <div><span>Release date</span><b>2026-03-14 (sample)</b></div>
+      </div>
+      <p class="muted small" style="margin-top:6px">ROM here means the startup chip, not your SSD or hard disk.</p>
+    </div>
+  </main>
+
+  <!-- NETWORK -->
+  <main id="p-network" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>Network Traffic</h2><p class="muted">More and faster cars mean more data moving.</p></div><span class="tag" id="netPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="two" style="margin-top:14px">
+      <div class="box">
+        <svg id="netSvg" viewBox="0 0 720 300" style="width:100%;height:auto;display:block;border:2px solid #000;background:#fff" role="img" aria-label="Download lane and upload lane with moving cars">
+          <circle cx="40" cy="150" r="20" fill="#e3e3e3" stroke="#000" stroke-width="2"/><circle cx="66" cy="140" r="26" fill="#e3e3e3" stroke="#000" stroke-width="2"/><circle cx="92" cy="152" r="20" fill="#e3e3e3" stroke="#000" stroke-width="2"/>
+          <text x="22" y="196" font-size="12" font-weight="bold" fill="#000" font-family="Arial,sans-serif">Internet</text>
+          <rect x="640" y="124" width="56" height="38" fill="#222" stroke="#000" stroke-width="2"/><rect x="660" y="162" width="16" height="10" fill="#222"/><rect x="648" y="172" width="40" height="5" fill="#222"/>
+          <text x="632" y="196" font-size="12" font-weight="bold" fill="#000" font-family="Arial,sans-serif">Your PC</text>
+          <rect x="0" y="54" width="720" height="44" fill="#666" stroke="#000" stroke-width="2"/><line x1="0" y1="76" x2="720" y2="76" stroke="#fff" stroke-width="2" stroke-dasharray="16 14"/>
+          <rect x="0" y="212" width="720" height="44" fill="#666" stroke="#000" stroke-width="2"/><line x1="0" y1="234" x2="720" y2="234" stroke="#fff" stroke-width="2" stroke-dasharray="16 14"/>
+          <text x="12" y="44" font-size="13" font-weight="bold" fill="#000" font-family="Arial,sans-serif">Download lane (data coming in) &rarr;</text>
+          <text x="708" y="284" text-anchor="end" font-size="13" font-weight="bold" fill="#000" font-family="Arial,sans-serif">&larr; Upload lane (data going out)</text>
+          <g id="carsDl"></g><g id="carsUl"></g>
+        </svg>
+      </div>
+      <div class="box">
+        <h3 style="margin-bottom:4px">Live</h3>
+        <div class="rows">
+          <div><span>Download</span><b id="nDown"></b></div>
+          <div><span>Upload</span><b id="nUp"></b></div>
+          <div><span>Ping</span><b id="nPing"></b></div>
+          <div><span>Connection</span><b id="nConn"></b></div>
+          <div><span>Data used (this session)</span><b id="nTot"></b></div>
+        </div>
+        <p class="muted small" style="margin-top:8px">The light shows connection quality, not how busy the road is.</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- BATTERY -->
+  <main id="p-battery" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>Battery Tank</h2><p class="muted" id="batSub"></p></div><span class="tag" id="batPill" data-l="green"><i class="dot"></i><span></span></span></div>
+    <div class="two" style="margin-top:14px">
+      <div class="box" style="display:flex;justify-content:center">
+        <svg viewBox="0 0 260 300" style="width:100%;max-width:300px;height:auto" role="img" aria-label="Battery tank">
+          <defs><clipPath id="tankClip"><rect x="66" y="46" width="128" height="208"/></clipPath></defs>
+          <rect x="105" y="22" width="50" height="18" fill="#000"/>
+          <rect x="60" y="40" width="140" height="220" fill="#fff" stroke="#000" stroke-width="4"/>
+          <g clip-path="url(#tankClip)"><rect id="tankFill" x="66" y="254" width="128" height="0" fill="#1c9a60" stroke="#000" stroke-width="2" style="transition:y .6s ease,height .6s ease"/></g>
+          <polygon id="tankBolt" points="136,96 106,160 128,160 120,212 154,140 130,140" fill="#fff" stroke="#000" stroke-width="2"/>
+          <text id="tankText" x="130" y="286" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="18" fill="#000"></text>
+        </svg>
+      </div>
+      <div class="box">
+        <h3 style="margin-bottom:4px">Details</h3>
+        <div class="rows">
+          <div><span>Level</span><b id="bLevel"></b></div>
+          <div><span>Status</span><b id="bStatus"></b></div>
+          <div><span>Battery health</span><b id="bHealth"></b></div>
+          <div><span>Time</span><b id="bTime"></b></div>
+        </div>
+        <p class="muted small" style="margin-top:8px">Laptop: green above 40%, yellow 21 to 40%, red 20% or less. A desktop with no battery shows a full grey tank labelled AC Power.</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ID CARD -->
+  <main id="p-idcard" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>Device ID Card</h2><p class="muted">Basic facts about this PC, like a staff ID card.</p></div>
+      <button class="btn" id="bIdPdf" disabled>Download card PDF</button>
+    </div>
+    <p class="small muted" id="idMsg" style="margin-top:8px" role="status"></p>
+    <div class="idwrap" style="margin-top:14px">
+      <div class="idcard" id="idFront" aria-label="Front of the device ID card"></div>
+      <div class="idcard" id="idBack" aria-label="Back of the device ID card"></div>
+    </div>
+    <div class="box" style="margin-top:14px">
+      <h3 style="margin-bottom:4px">Purchase date</h3>
+      <p class="muted small" style="margin-bottom:10px">A PC does not store the day it was bought, and the CPU chip does not either. Type it once and the card shows it.</p>
+      <div class="idform">
+        <label for="purchDate"><b>Date bought</b></label>
+        <input type="date" id="purchDate">
+        <button class="btn ghost" id="bPurchClear" type="button">Clear</button>
+      </div>
+    </div>
+    <div class="box" style="margin-top:14px">
+      <h3 style="margin-bottom:8px">Where each item comes from on a real PC</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Item</th><th>Source</th><th>Available?</th></tr></thead>
+        <tbody>
+          <tr><td>Device name, maker, model</td><td>Windows system info</td><td>Yes</td></tr>
+          <tr><td>Processor</td><td>Windows hardware info</td><td>Yes</td></tr>
+          <tr><td>RAM size, type, speed, maker</td><td>Memory module info</td><td>Size always. Maker is sometimes blank.</td></tr>
+          <tr><td>Storage (the "ROM" you mean)</td><td>Disk info</td><td>Yes</td></tr>
+          <tr><td>Graphics card</td><td>Graphics info</td><td>Yes</td></tr>
+          <tr><td>BIOS version and date</td><td>BIOS info</td><td>Yes</td></tr>
+          <tr><td>Windows install date</td><td>Windows PowerShell</td><td>Yes</td></tr>
+          <tr><td>First seen by cpUniverse</td><td>The app saves it on first run</td><td>Yes</td></tr>
+          <tr><td>Purchase date</td><td>Not stored in the PC</td><td>You type it</td></tr>
+          <tr><td>Date the CPU was made or started</td><td>Not stored in the chip</td><td>No</td></tr>
+        </tbody>
+      </table></div>
+      <p class="muted small" style="margin-top:8px">Serial numbers are hidden on the card. The Device ID is made by cpUniverse and is not a maker serial.</p>
+    </div>
+  </main>
+
+  <!-- REPORT -->
+  <main id="p-report" hidden>
+    <div class="page-head"><a class="btn ghost" href="#home">&larr; Back</a><div class="grow"><h2>System Report</h2><p class="muted">Looks like a prescription. Save it as a PDF.</p></div>
+      <button class="btn ghost" id="bRefresh">Refresh report</button>
+      <button class="btn" id="bPdf" disabled>Download PDF</button>
+    </div>
+    <p class="small muted" id="pdfMsg" style="margin-top:8px" role="status"></p>
+    <div class="paper" id="paper" style="margin-top:14px">
+      <div class="ph">
+        <div><div class="clinic">cpUniverse PC Clinic</div><div class="muted">System health report</div></div>
+        <div class="rxmark" aria-hidden="true">Rx</div>
+      </div>
+      <div class="pinfo">
+        <div><span>Patient: </span><b id="rPatient"></b></div>
+        <div><span>Date: </span><b id="rDate"></b></div>
+        <div><span>PC type: </span><b id="rType"></b></div>
+        <div><span>Report no.: </span><b id="rNo"></b></div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px">Examination</h3>
+        <div class="tbl"><table><thead><tr><th>Part</th><th>Reading</th><th>Status</th></tr></thead><tbody id="rBody"></tbody></table></div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:6px">Diagnosis</h3>
+        <div class="big" id="rDiag" data-l="green" style="font-size:20px"><i class="dot"></i><span></span></div>
+        <p class="muted" id="rDiagMsg" style="margin-top:4px"></p>
+      </div>
+      <div>
+        <h3>Advice</h3>
+        <ol id="rAdvice"></ol>
+      </div>
+      <div class="sig"><div>cpUniverse System Doctor</div></div>
+      <p class="small muted">Sample data from a prototype. This is not a real hardware or medical diagnosis.</p>
+    </div>
+  </main>
+</div>
+
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var clamp=function(v,a,b){return Math.min(b,Math.max(a,v))};
+var rnd=function(a,b){return a+Math.random()*(b-a)};
+var NS="http://www.w3.org/2000/svg";
+var LBL={green:"Healthy",yellow:"Warning",red:"Critical",gray:"N/A"};
+var TH=[70,90];
+var HOLD_MS=10000;
+var COL={green:"var(--g)",yellow:"var(--y)",red:"var(--r)",gray:"var(--n)"};
+
+/* ---------- state (simulated) ---------- */
+var S={
+  cpu:34,gpu:28,freq:3.1,temp:58,gtemp:50,cores:[],
+  apps:[
+    {id:"chrome",name:"Chrome",base:2800,mb:2800,cpuBase:7,pid:11284,procs:14,color:"#4a90d9"},
+    {id:"code",name:"VS Code",base:1600,mb:1600,cpuBase:4,pid:9320,procs:9,color:"#3fae7a"},
+    {id:"discord",name:"Discord",base:850,mb:850,cpuBase:2,pid:7712,procs:6,color:"#9a86dc"},
+    {id:"word",name:"Word",base:450,mb:450,cpuBase:.6,pid:15548,procs:2,color:"#f08a3c"},
+    {id:"spotify",name:"Spotify",base:340,mb:340,cpuBase:1.2,pid:6016,procs:5,color:"#e6c34a"}
+  ],
+  othersMb:420,sysMb:3300,ramTotal:16384,
+  down:24.6,up:5.3,ping:28,offline:false,sessMb:0,
+  mode:"laptop",pct:67,charging:true,stress:false,sel:"chrome"
+};
+for(var i=0;i<12;i++)S.cores.push(30);
+var DRIVES=[
+  {letter:"C:",type:"SSD",model:"Sample NVMe 512 GB",size:476,usedPct:68},
+  {letter:"D:",type:"HDD",model:"Sample HDD 1 TB",size:931,usedPct:83}
+];
+
+/* ---------- traffic lights ---------- */
+function lvl(v){if(v==null)return "gray";return v>=TH[1]?"red":v>=TH[0]?"yellow":"green"}
+function batLvl(p){if(p==null)return "gray";return p<=20?"red":p<=40?"yellow":"green"}
+var hold={};
+function held(key,raw){
+  var now=Date.now(),h=hold[key];
+  if(!h){hold[key]={shown:raw,cand:raw,since:now};return raw}
+  if(raw!==h.cand){h.cand=raw;h.since=now}
+  if(h.cand!==h.shown&&now-h.since>=HOLD_MS)h.shown=h.cand;
+  return h.shown;
+}
+function ramUsed(){var t=S.sysMb+S.othersMb;S.apps.forEach(function(a){t+=a.mb});return Math.min(t,S.ramTotal)}
+function fmtMb(mb){return mb>=1024?(mb/1024).toFixed(1)+" GB":Math.round(mb)+" MB"}
+function topApp(){return S.apps.slice().sort(function(a,b){return b.mb-a.mb})[0]}
+function st(){
+  var rp=ramUsed()/S.ramTotal*100;
+  var dmax=Math.max.apply(null,DRIVES.map(function(d){return d.usedPct}));
+  return {
+    cpu:{v:S.cpu,l:held("cpu",lvl(S.cpu))},
+    ram:{v:rp,l:lvl(rp)},
+    gpu:{v:S.gpu,l:held("gpu",lvl(S.gpu))},
+    disk:{v:dmax,l:lvl(dmax)},
+    net:{v:null,l:S.offline?"red":S.ping>60?"yellow":"green"},
+    bat:S.mode==="laptop"?{v:S.pct,l:batLvl(S.pct)}:{v:null,l:"gray"}
+  };
+}
+var ORDER={gray:0,green:1,yellow:2,red:3};
+function overall(s){
+  var worst="green",wk=null;
+  Object.keys(s).forEach(function(k){if(ORDER[s[k].l]>ORDER[worst]){worst=s[k].l;wk=k}});
+  var msg="All parts look normal.";
+  if(wk==="ram")msg="RAM use is "+(worst==="red"?"very high":"high")+". "+topApp().name+" is using the most memory.";
+  else if(wk==="cpu")msg="The CPU has been busy for a while.";
+  else if(wk==="gpu")msg="The GPU has been busy for a while.";
+  else if(wk==="disk")msg="A drive is getting full. Free some space soon.";
+  else if(wk==="net")msg=S.offline?"No internet connection.":"The connection looks slow.";
+  else if(wk==="bat")msg="Battery is low. Plug in the charger.";
+  return {level:worst,key:wk,msg:msg};
+}
+function advice(s){
+  var a=[];
+  if(s.ram.l!=="green"){var t=topApp();a.push("RAM: close extra tabs and apps. "+t.name+" is using the most ("+fmtMb(t.mb)+").")}
+  if(s.cpu.l!=="green")a.push("CPU: open Task Manager and check which app keeps the processor busy.");
+  if(s.gpu.l!=="green")a.push("GPU: close games or heavy apps that are not needed right now.");
+  if(s.disk.l!=="green"){var d=DRIVES.slice().sort(function(x,y){return y.usedPct-x.usedPct})[0];a.push("Storage: drive "+d.letter+" is "+d.usedPct+"% full. Delete or move files you do not need.")}
+  if(s.net.l==="red")a.push("Network: no internet. Check the Wi-Fi or the router.");
+  else if(s.net.l==="yellow")a.push("Network: connection is slow. Move closer to the router or restart it.");
+  if(s.bat.l==="red"||s.bat.l==="yellow")a.push("Battery: charge level is low. Plug in the charger.");
+  if(!a.length)a.push("No treatment needed. Keep the PC clean and restart it once in a while.");
+  return a;
+}
+
+/* ---------- simulation tick ---------- */
+function tick(){
+  var ct=S.stress?rnd(92,98):rnd(22,52);
+  S.cpu=clamp(S.cpu+(ct-S.cpu)*.35+rnd(-3,3),2,100);
+  var gt=S.stress?rnd(88,96):rnd(18,50);
+  S.gpu=clamp(S.gpu+(gt-S.gpu)*.35+rnd(-3,3),1,100);
+  S.cores=S.cores.map(function(){return clamp(S.cpu+rnd(-18,18),1,100)});
+  S.freq=2.4+S.cpu/100*2.2;
+  S.temp=40+S.cpu*.45;
+  S.gtemp=36+S.gpu*.45;
+  S.apps.forEach(function(a){
+    var base=a.id==="chrome"&&S.stress?8000:a.base;
+    a.mb=Math.max(80,a.mb+(base-a.mb)*.3+rnd(-12,12));
+    a.cpu=clamp(a.cpuBase*(S.cpu/35)+rnd(-.4,.4),.1,80);
+  });
+  S.othersMb=clamp(S.othersMb+rnd(-8,8),300,560);
+  if(S.offline){S.down=0;S.up=0;S.ping=null}
+  else{
+    S.down=clamp(S.down+(rnd(8,48)-S.down)*.4,.5,200);
+    S.up=clamp(S.up+(rnd(2,12)-S.up)*.4,.2,60);
+    S.ping=Math.round(clamp(28+rnd(-8,14),10,90));
+    S.sessMb+=(S.down+S.up)/8;
+  }
+  if(S.mode==="laptop"){
+    S.pct=clamp(S.pct+(S.charging?.2:-.15),0,100);
+    var br=$("batRange");if(br&&document.activeElement!==br){br.value=Math.round(S.pct);$("batRangeVal").textContent=Math.round(S.pct)+"%"}
+  }
+  render();
+}
+
+/* ---------- rendering ---------- */
+function setL(el,l){if(el)el.setAttribute("data-l",l)}
+function pill(id,l,txt){var p=$(id);if(!p)return;setL(p,l);p.querySelector("span").textContent=txt||LBL[l]}
+function bar(id,pct){var b=$(id);if(!b)return;b.firstElementChild.style.width=clamp(pct,0,100)+"%"}
+function batText(){
+  if(S.mode!=="laptop")return "AC power, no battery";
+  return Math.round(S.pct)+"% "+(S.charging?"charging":"on battery");
+}
+var ROWS=[["cpu","CPU"],["ram","RAM"],["gpu","GPU"],["disk","Storage"],["net","Network"],["bat","Battery"]];
+function buildRows(){
+  $("statusRows").innerHTML=ROWS.map(function(r){
+    return '<div class="srow" data-l="green" id="sr-'+r[0]+'"><i class="dot"></i><span>'+r[1]+'</span><div class="bar"><i></i></div><span class="v"></span></div>';
+  }).join("");
+}
+function valText(k,s){
+  if(k==="net")return S.offline?"Off":Math.round(S.down)+" Mbps";
+  if(k==="bat")return s.bat.v==null?"AC":Math.round(s.bat.v)+"%";
+  return Math.round(s[k].v)+"%";
+}
+function renderHome(s){
+  ["cpu","ram","gpu","disk","net","bat"].forEach(function(k){var d=$("d-"+k);if(d)setL(d,s[k].l)});
+  $("v-cpu").textContent=Math.round(S.cpu)+"% · "+Math.round(S.temp)+"°C";
+  $("v-ram").textContent=(ramUsed()/1024).toFixed(1)+" / "+(S.ramTotal/1024)+" GB";
+  $("v-gpu").textContent=Math.round(S.gpu)+"% · 4 GB VRAM";
+  $("v-disk").textContent="D: "+DRIVES[1].usedPct+"% full";
+  $("v-net").textContent=S.offline?"No internet":"Down "+S.down.toFixed(1)+"  Up "+S.up.toFixed(1);
+  $("v-bat").textContent=batText();
+  var bf=$("homeBatFill"),p=S.mode==="laptop"?S.pct:100,h=52*p/100;
+  bf.setAttribute("y",366+52-h);bf.setAttribute("height",h);
+  bf.setAttribute("fill",S.mode==="laptop"?COL[s.bat.l]:"#8fa9bd");
+  $("homeEcg").style.animationDuration=(1.5-1.05*S.cpu/100).toFixed(2)+"s";
+  ROWS.forEach(function(r){
+    var k=r[0],row=$("sr-"+k);if(!row)return;
+    setL(row,s[k].l);
+    var pct=k==="net"?(S.offline?0:clamp(S.down/50*100,4,100)):k==="bat"?(S.mode==="laptop"?S.pct:100):s[k].v;
+    row.querySelector(".bar>i").style.width=clamp(pct,0,100)+"%";
+    row.querySelector(".v").textContent=valText(k,s);
+  });
+  var o=overall(s);
+  setL($("healthCard"),o.level);
+  $("healthWord").textContent=LBL[o.level];
+  $("healthMsg").textContent=o.msg;
+  $("quick").innerHTML=[
+    ["Windows 11","Sample"],["Intel Core i7-11600H","6 cores, 12 threads"],[(S.ramTotal/1024)+" GB RAM","In use "+(ramUsed()/1024).toFixed(1)+" GB"],
+    [(DRIVES.reduce(function(a,d){return a+d.size},0)/1024).toFixed(1)+" TB storage","C: SSD, D: HDD"],[S.offline?"Offline":"Connected",S.mode==="laptop"?"Laptop":"Desktop PC"]
+  ].map(function(q){return "<div><b>"+q[0]+"</b><small>"+q[1]+"</small></div>"}).join("");
+}
+function renderCpu(s){
+  pill("cpuPill",s.cpu.l);
+  $("cpuUse").textContent=Math.round(S.cpu)+"%";
+  $("cpuFreq").textContent=S.freq.toFixed(2)+" GHz";
+  $("cpuTemp").textContent=Math.round(S.temp)+"°C";
+  bar("cpuBar",S.cpu);
+  var c=$("cores");
+  if(!c.children.length){c.innerHTML=S.cores.map(function(_,i){return '<div><i style="height:0"></i><span>'+(i+1)+"</span></div>"}).join("")}
+  Array.prototype.forEach.call(c.children,function(d,i){d.firstElementChild.style.height=S.cores[i]+"%"});
+}
+function ramItems(){
+  var a=S.apps.map(function(x){return {id:x.id,name:x.name,mb:x.mb,color:x.color}});
+  a.push({id:"others",name:"Others",mb:S.othersMb,color:"#b4bcc6"});
+  return a;
+}
+function buildCity(){
+  var svg=$("ramSvg"),items=ramItems(),h='<defs><pattern id="win2" width="12" height="14" patternUnits="userSpaceOnUse"><rect x="3" y="4" width="5" height="6" fill="#fff"/></pattern></defs><rect x="0" y="262" width="720" height="38" fill="#9ccf9c"/><line x1="0" y1="262" x2="720" y2="262" stroke="#000" stroke-width="2"/>';
+  items.forEach(function(it,i){
+    var x=34+i*108;
+    h+='<g class="bld" data-app="'+it.id+'" tabindex="0" role="button" aria-label="'+it.name+'">'
+      +'<rect class="b" id="b-'+it.id+'" x="'+x+'" width="84" fill="'+it.color+'" stroke="#000" stroke-width="2"/>'
+      +'<rect class="w" id="w-'+it.id+'" x="'+x+'" width="84" fill="url(#win2)"/>'
+      +'<text class="bl" id="t-'+it.id+'" x="'+(x+42)+'">'+it.name+'</text><text class="bs" id="s-'+it.id+'" x="'+(x+42)+'"></text></g>';
+  });
+  svg.innerHTML=h;
+  svg.addEventListener("click",function(e){var g=e.target.closest("[data-app]");if(g){S.sel=g.getAttribute("data-app");render()}});
+  svg.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){var g=e.target.closest("[data-app]");if(g){e.preventDefault();S.sel=g.getAttribute("data-app");render()}}});
+}
+function renderRam(s){
+  pill("ramPill",s.ram.l);
+  var used=ramUsed(),items=ramItems(),mx=Math.max(3500,Math.max.apply(null,items.map(function(i){return i.mb})));
+  items.forEach(function(it){
+    var h=Math.max(34,it.mb/mx*200),y=262-h;
+    var b=$("b-"+it.id),w=$("w-"+it.id);
+    b.setAttribute("y",y);b.setAttribute("height",h);w.setAttribute("y",y);w.setAttribute("height",h);
+    b.setAttribute("stroke-width",S.sel===it.id?5:2);
+    $("t-"+it.id).setAttribute("y",y-22);$("s-"+it.id).setAttribute("y",y-8);$("s-"+it.id).textContent=fmtMb(it.mb);
+  });
+  $("ramUsed").textContent=fmtMb(used)+" ("+Math.round(s.ram.v)+"%)";
+  $("ramFree").textContent=fmtMb(S.ramTotal-used);
+  $("ramTotal").textContent=(S.ramTotal/1024)+" GB";
+  bar("ramBar",s.ram.v);
+  var a=S.apps.filter(function(x){return x.id===S.sel})[0],d=$("ramDetail");
+  if(a){
+    d.innerHTML='<h3 style="margin-bottom:4px">'+a.name+'</h3><div class="rows"><div><span>Memory</span><b>'+fmtMb(a.mb)+'</b></div><div><span>CPU</span><b>'+a.cpu.toFixed(1)+'%</b></div><div><span>Process ID</span><b>'+a.pid+'</b></div><div><span>Processes grouped</span><b>'+a.procs+'</b></div></div>';
+  }else{
+    d.innerHTML='<h3 style="margin-bottom:4px">Others</h3><p class="muted">All the smaller apps added together: '+fmtMb(S.othersMb)+'.</p><p class="muted small" style="margin-top:6px">System and drivers use about '+fmtMb(S.sysMb)+' and are not drawn as a building.</p>';
+  }
+}
+function renderGpu(s){
+  pill("gpuPill",s.gpu.l);
+  $("gpuUse").textContent=Math.round(S.gpu)+"%";
+  $("gpuVram").textContent=(0.6+S.gpu/100*2.8).toFixed(1)+" / 4 GB";
+  $("gpuTemp").textContent=Math.round(S.gtemp)+"°C";
+  bar("gpuBar",S.gpu);
+}
+function buildDrives(){
+  $("drives").innerHTML=DRIVES.map(function(d,i){
+    var boxes="";
+    for(var k=0;k<18;k++){
+      var row=Math.floor(k/6),col=k%6,x=34+col*40,y=150-row*32;
+      boxes+='<rect id="bx-'+i+'-'+k+'" x="'+x+'" y="'+y+'" width="34" height="26"/>';
+    }
+    return '<div class="box drive" id="dr-'+i+'" data-l="green"><div class="page-head" style="margin-bottom:8px"><div class="grow"><h3>'+d.letter+' '+d.type+'</h3><p class="muted small">'+d.model+'</p></div><span class="tag"><i class="dot"></i><span></span></span></div>'
+      +'<svg viewBox="0 0 300 190" role="img" aria-label="Warehouse for drive '+d.letter+'"><polygon points="10,60 150,10 290,60" fill="#8a97a3" stroke="#000" stroke-width="2.5"/><rect x="18" y="60" width="264" height="120" fill="#c9d1d8" stroke="#000" stroke-width="2.5"/><rect x="86" y="24" width="128" height="22" fill="#222"/><text class="sign" x="150" y="40" text-anchor="middle">'+d.letter+' '+d.type+' · '+d.size+' GB</text><g id="bxg-'+i+'">'+boxes+'</g></svg>'
+      +'<div class="rows"><div><span>Used</span><b id="du-'+i+'"></b></div><div><span>Free</span><b id="df-'+i+'"></b></div><div><span>Total</span><b>'+d.size+' GB</b></div></div><div class="bar" style="margin-top:8px" id="db-'+i+'"><i></i></div></div>';
+  }).join("");
+}
+function renderStorage(s){
+  pill("diskPill",s.disk.l);
+  DRIVES.forEach(function(d,i){
+    var l=lvl(d.usedPct),c=$("dr-"+i);setL(c,l);
+    var p=c.querySelector(".tag");setL(p,l);p.querySelector("span").textContent=LBL[l];
+    var n=Math.round(d.usedPct/100*18);
+    for(var k=0;k<18;k++){
+      var r=$("bx-"+i+"-"+k);
+      if(k<n){r.setAttribute("fill","#e8a24c");r.setAttribute("stroke","#000");r.setAttribute("stroke-width","2");r.removeAttribute("stroke-dasharray")}
+      else{r.setAttribute("fill","none");r.setAttribute("stroke","#777");r.setAttribute("stroke-width","1.5");r.setAttribute("stroke-dasharray","4 3")}
+    }
+    var used=Math.round(d.size*d.usedPct/100);
+    $("du-"+i).textContent=used+" GB ("+d.usedPct+"%)";$("df-"+i).textContent=(d.size-used)+" GB";
+    $("db-"+i).firstElementChild.style.width=d.usedPct+"%";
+  });
+}
+
+/* network cars */
+var cars={dl:[],ul:[]};
+function mkCar(lane){
+  var g=document.createElementNS(NS,"g"),col=lane==="dl"?"#4a90d9":"#f08a3c";
+  g.innerHTML='<rect x="0" y="0" width="40" height="18" fill="'+col+'" stroke="#000" stroke-width="2"/><rect x="9" y="3" width="9" height="7" fill="#fff" stroke="#000" stroke-width="1"/><rect x="22" y="3" width="9" height="7" fill="#fff" stroke="#000" stroke-width="1"/><circle cx="10" cy="19" r="3.6" fill="#000"/><circle cx="30" cy="19" r="3.6" fill="#000"/>';
+  $(lane==="dl"?"carsDl":"carsUl").appendChild(g);
+  return {g:g,x:lane==="dl"?-50:730,y:lane==="dl"?66:224};
+}
+function syncCars(){
+  var t=S.offline?0:clamp(Math.round(S.down/6),1,9),u=S.offline?0:clamp(Math.round(S.up/2),1,6);
+  [["dl",t],["ul",u]].forEach(function(p){
+    var arr=cars[p[0]];
+    while(arr.length<p[1]){var c=mkCar(p[0]);if(arr.length===0)c.x=p[0]==="dl"?rnd(0,600):rnd(100,700);else{var last=arr[arr.length-1].x;c.x=p[0]==="dl"?last-rnd(90,140):last+rnd(90,140)}arr.push(c)}
+    while(arr.length>p[1]){var r=arr.pop();r.g.remove()}
+  });
+}
+function moveCars(dt){
+  var sd=40+S.down*3.2,su=40+S.up*8;
+  cars.dl.forEach(function(c){c.x+=sd*dt;if(c.x>740)c.x=-50-rnd(0,60);c.g.setAttribute("transform","translate("+c.x.toFixed(1)+","+c.y+")")});
+  cars.ul.forEach(function(c){c.x-=su*dt;if(c.x<-50)c.x=740+rnd(0,60);c.g.setAttribute("transform","translate("+c.x.toFixed(1)+","+c.y+")")});
+}
+function renderNet(s){
+  pill("netPill",s.net.l,S.offline?"No internet":S.ping>60?"Slow":"Connected");
+  $("nDown").textContent=S.down.toFixed(1)+" Mbps";
+  $("nUp").textContent=S.up.toFixed(1)+" Mbps";
+  $("nPing").textContent=S.ping==null?"N/A":S.ping+" ms";
+  $("nConn").textContent=S.offline?"Offline":"Online (Wi-Fi, sample)";
+  $("nTot").textContent=(S.sessMb/1024).toFixed(2)+" GB";
+  syncCars();
+}
+function renderBat(s){
+  pill("batPill",s.bat.l,S.mode==="laptop"?LBL[s.bat.l]:"AC power");
+  var lap=S.mode==="laptop",p=lap?S.pct:100,h=208*p/100;
+  var f=$("tankFill");f.setAttribute("y",254-h);f.setAttribute("height",h);
+  f.setAttribute("fill",lap?COL[s.bat.l]:"#8fa9bd");
+  $("tankBolt").style.display=lap&&S.charging?"":"none";
+  $("tankText").textContent=lap?Math.round(S.pct)+"%":"AC Power, No Battery";
+  $("batSub").textContent=lap?"Laptop: shows the real charge level.":"Desktop PC: always plugged in, so no battery level.";
+  $("bLevel").textContent=lap?Math.round(S.pct)+"%":"N/A";
+  $("bStatus").textContent=lap?(S.charging?"Charging":"On battery"):"AC power, no battery";
+  $("bHealth").textContent=lap?"96% (sample)":"N/A";
+  var mins=lap?(S.charging?Math.round((100-S.pct)*1.2):Math.round(S.pct*3.2)):null;
+  $("bTime").textContent=lap?(S.charging?"Full in about ":"About ")+Math.floor(mins/60)+" h "+(mins%60)+" m"+(S.charging?"":" left"):"N/A";
+}
+
+/* ---------- report (screen + PDF share one data object) ---------- */
+var repStamp=new Date();
+function pad(n){return n<10?"0"+n:""+n}
+function reportData(){
+  var s=st(),o=overall(s),u=ramUsed(),lap=S.mode==="laptop";
+  var rows=[
+    {part:"CPU",reading:Math.round(S.cpu)+"% usage, "+Math.round(S.temp)+" °C, 6 cores / 12 threads",level:s.cpu.l},
+    {part:"RAM",reading:fmtMb(u)+" used of "+(S.ramTotal/1024)+" GB ("+Math.round(s.ram.v)+"%)",level:s.ram.l},
+    {part:"GPU",reading:Math.round(S.gpu)+"% usage, VRAM "+(0.6+S.gpu/100*2.8).toFixed(1)+" / 4 GB",level:s.gpu.l},
+    {part:"Storage",reading:DRIVES.map(function(d){return d.letter+" "+d.type+" "+d.usedPct+"% used"}).join(" | "),level:s.disk.l},
+    {part:"Network",reading:S.offline?"No internet":"Down "+S.down.toFixed(1)+" / Up "+S.up.toFixed(1)+" Mbps, ping "+S.ping+" ms",level:s.net.l},
+    {part:"Battery",reading:lap?Math.round(S.pct)+"% ("+(S.charging?"charging":"on battery")+")":"AC power, no battery",level:s.bat.l}
+  ];
+  var d=repStamp;
+  return {
+    computer:"DESKTOP-SAMPLE",
+    date:d.toLocaleString(),
+    type:lap?"Laptop":"Desktop PC",
+    no:"CPU-"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"-"+pad(d.getHours())+pad(d.getMinutes()),
+    rows:rows,overall:o.level,overallMsg:o.msg,advice:advice(s)
+  };
+}
+function renderReport(){
+  var d=reportData();
+  $("rPatient").textContent=d.computer;$("rDate").textContent=d.date;$("rType").textContent=d.type;$("rNo").textContent=d.no;
+  $("rBody").innerHTML=d.rows.map(function(r){
+    return '<tr><td><b>'+r.part+'</b></td><td>'+r.reading+'</td><td class="st" data-l="'+r.level+'"><i class="dot"></i>'+LBL[r.level]+'</td></tr>';
+  }).join("");
+  var dg=$("rDiag");setL(dg,d.overall);dg.querySelector("span").textContent=LBL[d.overall];
+  $("rDiagMsg").textContent=d.overallMsg;
+  $("rAdvice").innerHTML=d.advice.map(function(a){return "<li>"+a+"</li>"}).join("");
+}
+
+/*PDFSTART*/
+function buildPdf(JsPDF,d){
+  var doc=new JsPDF({unit:"mm",format:"a4"});
+  var W=210,M=16,y=0;
+  var RGB={green:[28,154,96],yellow:[224,168,0],red:[214,60,50],gray:[154,154,154]};
+  var NAME={green:"Healthy",yellow:"Warning",red:"Critical",gray:"N/A"};
+  doc.setTextColor(0,0,0);doc.setDrawColor(0,0,0);
+  // header
+  doc.setFont("helvetica","bold");doc.setFontSize(20);doc.text("cpUniverse PC Clinic",M,22);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("System health report",M,28);
+  doc.setFont("times","bolditalic");doc.setFontSize(34);doc.text("Rx",W-M-14,26);
+  doc.setLineWidth(.9);doc.line(M,33,W-M,33);
+  // patient box
+  doc.setLineWidth(.3);doc.rect(M,38,W-2*M,22);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);
+  doc.text("Patient:",M+4,45);doc.setFont("helvetica","bold");doc.text(d.computer,M+22,45);
+  doc.setFont("helvetica","normal");doc.text("Date:",M+4,52);doc.setFont("helvetica","bold");doc.text(d.date,M+22,52);
+  doc.setFont("helvetica","normal");doc.text("PC type:",M+96,45);doc.setFont("helvetica","bold");doc.text(d.type,M+116,45);
+  doc.setFont("helvetica","normal");doc.text("Report no.:",M+96,52);doc.setFont("helvetica","bold");doc.text(d.no,M+120,52);
+  // examination table
+  y=72;
+  doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("Examination",M,y);
+  doc.setLineWidth(.3);doc.line(M,y+2,W-M,y+2);
+  y+=8;
+  var cPart=M,cRead=M+26,cStat=W-M-30,wRead=cStat-cRead-4;
+  doc.setFontSize(10);doc.setFillColor(238,238,238);doc.rect(M,y-5,W-2*M,8,"F");
+  doc.setFont("helvetica","bold");doc.text("Part",cPart+2,y);doc.text("Reading",cRead,y);doc.text("Status",cStat+6,y);
+  y+=7;
+  doc.setFont("helvetica","normal");
+  d.rows.forEach(function(r){
+    var lines=doc.splitTextToSize(r.reading,wRead),h=Math.max(8,lines.length*5+3);
+    doc.setFont("helvetica","bold");doc.text(r.part,cPart+2,y);
+    doc.setFont("helvetica","normal");doc.text(lines,cRead,y);
+    var c=RGB[r.level]||RGB.gray;doc.setFillColor(c[0],c[1],c[2]);doc.setLineWidth(.4);doc.circle(cStat+3,y-1.2,1.8,"FD");
+    doc.text(NAME[r.level]||"N/A",cStat+7,y);
+    doc.setLineWidth(.15);doc.line(M,y+h-5,W-M,y+h-5);
+    y+=h;
+  });
+  // diagnosis
+  y+=6;
+  doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("Diagnosis",M,y);
+  doc.setLineWidth(.3);doc.line(M,y+2,W-M,y+2);
+  y+=9;
+  var oc=RGB[d.overall]||RGB.gray;doc.setFillColor(oc[0],oc[1],oc[2]);doc.setLineWidth(.5);doc.circle(M+3,y-1.5,2.6,"FD");
+  doc.setFontSize(14);doc.text(NAME[d.overall]||"N/A",M+9,y);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);
+  y+=6;doc.text(doc.splitTextToSize(d.overallMsg,W-2*M),M,y);
+  y+=10;
+  // advice
+  doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("Advice",M,y);
+  doc.setLineWidth(.3);doc.line(M,y+2,W-M,y+2);
+  y+=9;doc.setFont("helvetica","normal");doc.setFontSize(10.5);
+  d.advice.forEach(function(a,i){
+    var ls=doc.splitTextToSize(a,W-2*M-8);
+    doc.text((i+1)+".",M,y);doc.text(ls,M+8,y);
+    y+=ls.length*5.2+2;
+  });
+  // signature + footer
+  var sy=Math.max(y+22,238);
+  doc.setLineWidth(.3);doc.line(W-M-62,sy,W-M,sy);
+  doc.setFontSize(9);doc.text("cpUniverse System Doctor",W-M-31,sy+5,{align:"center"});
+  doc.setFontSize(8);doc.setTextColor(90,90,90);
+  doc.text("Sample data from a prototype. This is not a real hardware or medical diagnosis.",M,285);
+  return doc;
+}
+/*PDFEND*/
+
+/* ---------- device ID card ---------- */
+var LSK="cpu.purchase",LSF="cpu.first";
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
+function isoDay(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+function idData(){
+  var lap=S.mode==="laptop";
+  var first=lsGet(LSF);if(!first){first=isoDay(new Date());lsSet(LSF,first)}
+  var pur=lsGet(LSK);
+  return {
+    name:"DESKTOP-SAMPLE",type:lap?"Laptop":"Desktop PC",id:"CPU-7F3A-91C2",
+    maker:"HP Pavilion 15 (sample)",cpu:"Intel Core i7-11600H",cpuSub:"6 cores, 12 threads",
+    ram:"16 GB DDR4, 3200 MHz",ramMaker:"Samsung (sample)",
+    storage:"476 GB SSD + 931 GB HDD",gpu:"NVIDIA GeForce (sample)",os:"Windows 11 Home, 64-bit",
+    osInstalled:"2024-08-02",board:"HP 8A3B (sample)",bios:"F.24, 2026-03-14",serial:"****8841",
+    firstSeen:first,purchase:pur||"Not set"
+  };
+}
+function idIcon(lap){
+  return lap
+    ?'<svg viewBox="0 0 60 44" aria-hidden="true"><rect x="11" y="4" width="38" height="26" fill="#fff" stroke="#000" stroke-width="3"/><rect x="2" y="33" width="56" height="7" fill="#000"/></svg>'
+    :'<svg viewBox="0 0 60 44" aria-hidden="true"><rect x="8" y="3" width="44" height="28" fill="#fff" stroke="#000" stroke-width="3"/><rect x="26" y="31" width="8" height="6" fill="#000"/><rect x="17" y="37" width="26" height="5" fill="#000"/></svg>';
+}
+function irow(l,v){return '<div class="ir"><span>'+l+'</span><b>'+v+'</b></div>'}
+function idHead(title){
+  return '<div class="ih"><span>cpUniverse</span><small>'+title+'</small><svg class="wave" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 L0 26 Q70 -2 150 18 T300 8 L300 40 Z" fill="#fff"/></svg></div>';
+}
+function renderIdCard(){
+  var d=idData(),lap=S.mode==="laptop";
+  $("idFront").innerHTML=idHead("DEVICE ID CARD")+'<div class="ipic">'+idIcon(lap)+'</div><div class="iname">'+d.name+'</div><div class="isub">'+d.type+'</div>'
+    +'<div class="irows">'+irow("Device ID",d.id)+irow("Maker",d.maker)+irow("Processor",d.cpu)+irow("RAM",d.ram)+irow("Storage",d.storage)+irow("Windows",d.os)+irow("Purchased",d.purchase)+'</div>';
+  $("idBack").innerHTML=idHead("MORE DETAILS")
+    +'<div class="irows" style="margin-top:14px">'+irow("Motherboard",d.board)+irow("BIOS",d.bios)+irow("Graphics",d.gpu)+irow("RAM maker",d.ramMaker)+irow("Windows installed",d.osInstalled)+irow("First seen here",d.firstSeen)+irow("Serial (hidden)",d.serial)+'</div>'
+    +'<p class="inote">Made by cpUniverse from this PC. Not an official document.</p>';
+}
+
+/*IDSTART*/
+function buildIdPdf(JsPDF,d){
+  var doc=new JsPDF({unit:"mm",format:[54,85.6],orientation:"portrait"});
+  var W=54,lap=d.type==="Laptop";
+  function head(title){
+    doc.setFillColor(0,0,0);doc.rect(0,0,W,26,"F");
+    doc.setFillColor(255,255,255);doc.ellipse(27,31,38,8,"F");
+    doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("cpUniverse",4,7);
+    doc.setFont("helvetica","normal");doc.setFontSize(5.5);doc.text(title,4,11);
+  }
+  function rows(list,y){
+    list.forEach(function(r){
+      var ls=doc.splitTextToSize(r[1],28);
+      doc.setFont("helvetica","normal");doc.setFontSize(5.2);doc.setTextColor(90,90,90);doc.text(r[0],4,y);
+      doc.setFont("helvetica","bold");doc.setFontSize(5.6);doc.setTextColor(0,0,0);doc.text(ls,22,y);
+      var h=ls.length*2.3+1.8;
+      doc.setDrawColor(170,170,170);doc.setLineWidth(.1);doc.line(4,y+h-2.6,W-4,y+h-2.6);
+      y+=h;
+    });
+    return y;
+  }
+  head("DEVICE ID CARD");
+  doc.setFillColor(255,255,255);doc.setDrawColor(0,0,0);doc.setLineWidth(.9);doc.circle(27,24,8.5,"FD");
+  doc.setLineWidth(.6);
+  if(lap){doc.rect(22,19.5,10,7);doc.setFillColor(0,0,0);doc.rect(20.5,28,13,1.2,"F")}
+  else{doc.rect(22,19,10,7.5);doc.setFillColor(0,0,0);doc.rect(26,27,2,1.8,"F");doc.rect(23.5,29,7,1,"F")}
+  doc.setTextColor(0,0,0);doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.text(d.name,27,39,{align:"center"});
+  doc.setFont("helvetica","normal");doc.setFontSize(5.8);doc.setTextColor(90,90,90);doc.text(d.type,27,43,{align:"center"});
+  rows([["Device ID",d.id],["Maker",d.maker],["Processor",d.cpu],["RAM",d.ram],["Storage",d.storage],["Windows",d.os],["Purchased",d.purchase]],49);
+  doc.addPage([54,85.6],"portrait");
+  head("MORE DETAILS");
+  var y=rows([["Motherboard",d.board],["BIOS",d.bios],["Graphics",d.gpu],["RAM maker",d.ramMaker],["Windows installed",d.osInstalled],["First seen here",d.firstSeen],["Serial (hidden)",d.serial]],36);
+  doc.setFont("helvetica","normal");doc.setFontSize(5);doc.setTextColor(90,90,90);
+  doc.text(doc.splitTextToSize("Made by cpUniverse from this PC. Sample data. Not an official document.",W-8),27,y+4,{align:"center"});
+  return doc;
+}
+/*IDEND*/
+
+var dlApi=null;
+function pdfMsg(t){$("pdfMsg").textContent=t||""}
+function idMsg(t){$("idMsg").textContent=t||""}
+function noDl(){pdfMsg("PDF download is not available in this view.");idMsg("PDF download is not available in this view.")}
+function setupDownloads(){
+  if(!window.claude||!window.claude.use){noDl();return}
+  window.claude.use("downloads").then(function(m){
+    if(m){dlApi=m;$("bPdf").disabled=false;$("bIdPdf").disabled=false}else noDl();
+  },function(){noDl()});
+}
+function setupIdCard(){
+  var inp=$("purchDate"),v=lsGet(LSK);if(v)inp.value=v;
+  inp.addEventListener("input",function(){lsSet(LSK,inp.value||null);renderIdCard()});
+  $("bPurchClear").addEventListener("click",function(){inp.value="";lsSet(LSK,null);renderIdCard()});
+  $("bIdPdf").addEventListener("click",function(){
+    if(!dlApi)return;
+    var J=window.jspdf&&window.jspdf.jsPDF;
+    if(!J){idMsg("The PDF tool did not load. Check your internet and reload the page.");return}
+    var doc;
+    try{doc=buildIdPdf(J,idData())}catch(e){idMsg("Could not build the PDF.");return}
+    idMsg("");
+    dlApi.save({filename:"cpUniverse-device-card-"+isoDay(new Date())+".pdf",data:doc.output("arraybuffer")}).then(function(){
+      idMsg("Saved.");
+    },function(err){
+      var c=err&&err.code;
+      if(c==="declined")idMsg("");
+      else if(c==="host_unavailable")idMsg("This app cannot save files. Open the page in a browser or on a computer.");
+      else if(c==="rate_limited")idMsg("Wait a moment, then try again.");
+      else idMsg("Could not save the PDF.");
+    });
+  });
+}
+$("bPdf").addEventListener("click",function(){
+  if(!dlApi)return;
+  var J=window.jspdf&&window.jspdf.jsPDF;
+  if(!J){pdfMsg("The PDF tool did not load. Check your internet and reload the page.");return}
+  var d=reportData(),doc;
+  try{doc=buildPdf(J,d)}catch(e){pdfMsg("Could not build the PDF.");return}
+  var ymd=repStamp.getFullYear()+"-"+pad(repStamp.getMonth()+1)+"-"+pad(repStamp.getDate());
+  pdfMsg("");
+  dlApi.save({filename:"cpUniverse-report-"+ymd+".pdf",data:doc.output("arraybuffer")}).then(function(){
+    pdfMsg("Saved.");
+  },function(err){
+    var c=err&&err.code;
+    if(c==="declined")pdfMsg("");
+    else if(c==="host_unavailable")pdfMsg("This app cannot save files. Open the page in a browser or on a computer.");
+    else if(c==="rate_limited")pdfMsg("Wait a moment, then try again.");
+    else pdfMsg("Could not save the PDF.");
+  });
+});
+
+function render(){
+  var s=st();
+  renderHome(s);renderCpu(s);renderRam(s);renderGpu(s);renderStorage(s);renderNet(s);renderBat(s);renderReport();
+}
+
+/* ---------- ECG canvas (black line on white) ---------- */
+var cv=$("ecg"),cx=cv.getContext("2d"),eW=0,eH=0,dpr=1,pts=[],phase=0,lastT=performance.now();
+function sizeEcg(){var r=cv.getBoundingClientRect();if(!r.width)return;dpr=window.devicePixelRatio||1;eW=r.width;eH=r.height;cv.width=Math.round(eW*dpr);cv.height=Math.round(eH*dpr)}
+function wave(p){
+  var g=function(c,w,a){return a*Math.exp(-Math.pow(p-c,2)/(2*w*w))};
+  return g(.14,.025,.12)-g(.29,.008,.15)+g(.32,.009,1)-g(.35,.009,.28)+g(.58,.04,.22);
+}
+function frame(now){
+  var dt=Math.min(.1,(now-lastT)/1000);lastT=now;
+  moveCars(dt);
+  if(!$("p-cpu").hidden&&eW){
+    var period=1.5-1.05*S.cpu/100;
+    phase=(phase+dt/period)%1;
+    pts.push({t:now,y:wave(phase)});
+    var pps=170;
+    while(pts.length&&(eW-(now-pts[0].t)/1000*pps)<-6)pts.shift();
+    cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,eW,eH);
+    cx.strokeStyle="#d9d9d9";cx.lineWidth=1;cx.beginPath();
+    for(var x=0;x<eW;x+=24){cx.moveTo(x+.5,0);cx.lineTo(x+.5,eH)}
+    for(var y=0;y<eH;y+=24){cx.moveTo(0,y+.5);cx.lineTo(eW,y+.5)}
+    cx.stroke();
+    var base=eH*.64,amp=eH*.52;
+    cx.strokeStyle="#000";cx.lineWidth=2.4;cx.lineJoin="round";cx.lineCap="round";cx.beginPath();
+    pts.forEach(function(p,i){var px=eW-(now-p.t)/1000*pps,py=base-p.y*amp;if(i===0)cx.moveTo(px,py);else cx.lineTo(px,py)});
+    cx.stroke();
+    var lp=pts[pts.length-1];if(lp){cx.fillStyle="#000";cx.beginPath();cx.arc(eW,base-lp.y*amp,4,0,6.283);cx.fill()}
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- routing ---------- */
+var PAGES=["home","cpu","ram","gpu","storage","network","battery","idcard","report"];
+function route(){
+  var h=location.hash.slice(1),p=PAGES.indexOf(h)>=0?h:"home";
+  PAGES.forEach(function(x){$("p-"+x).hidden=x!==p});
+  Array.prototype.forEach.call($("tabs").children,function(a){
+    if(a.getAttribute("href")==="#"+p)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
+  });
+  if(p==="cpu"){pts=[];sizeEcg()}
+  window.scrollTo(0,0);
+}
+window.addEventListener("hashchange",route);
+window.addEventListener("resize",sizeEcg);
+
+/* ---------- controls ---------- */
+$("bStress").addEventListener("click",function(){S.stress=!S.stress;this.setAttribute("aria-pressed",S.stress);this.textContent=S.stress?"Stress demo: on":"Stress demo";tick()});
+$("bOffline").addEventListener("click",function(){S.offline=!S.offline;this.setAttribute("aria-pressed",S.offline);this.textContent=S.offline?"Back online":"Go offline";tick()});
+$("bMode").addEventListener("click",function(){S.mode=S.mode==="laptop"?"desktop":"laptop";this.textContent="PC type: "+(S.mode==="laptop"?"Laptop":"Desktop");$("bPlug").disabled=S.mode!=="laptop";$("batRange").disabled=S.mode!=="laptop";render();renderIdCard()});
+$("bPlug").addEventListener("click",function(){S.charging=!S.charging;this.setAttribute("aria-pressed",S.charging);this.textContent=S.charging?"Charger plugged in":"Charger unplugged";render()});
+$("batRange").addEventListener("input",function(){S.pct=+this.value;$("batRangeVal").textContent=this.value+"%";render()});
+$("bRefresh").addEventListener("click",function(){repStamp=new Date();render()});
+
+/* ---------- start ---------- */
+buildRows();buildCity();buildDrives();
+tick();renderIdCard();setupIdCard();route();setupDownloads();
+setInterval(tick,1000);
+requestAnimationFrame(function(t){lastT=t;requestAnimationFrame(frame)});
+})();
+</script>

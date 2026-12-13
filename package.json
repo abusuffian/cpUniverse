@@ -1,0 +1,14 @@
+{
+  "name": "cpuniverse",
+  "version": "1.0.0",
+  "description": "cpUniverse - Your PC, Your Universe",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^33.2.1",
+    "systeminformation": "^5.23.14",
+    "jspdf": "^2.5.2"
+  }
+}

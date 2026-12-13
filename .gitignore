@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+build/
+.env
+.env.*
+*.log
+.vscode/
+.DS_Store
+Thumbs.db
+*.rar
+*.zip
