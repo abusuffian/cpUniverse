@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # cpUniverse
 
 **Your PC, Your Universe** is a Windows desktop PC dashboard made with HTML, CSS, vanilla JavaScript, Electron, Node.js, `systeminformation`, and jsPDF.
@@ -144,3 +145,6 @@ The shared loader appears while a page waits for a hardware-data response. Each 
 
 Pages refresh readings periodically so the dashboard stays current. The manual **Refresh** button bypasses the short data cache. Windows hardware queries can take several seconds, so the loader remains visible until the request finishes.
 
+=======
+# cpUniverse
+>>>>>>> 9dfcfc824414ce08fe0f3d899917b928fb10154d
